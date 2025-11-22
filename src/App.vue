@@ -2,7 +2,6 @@
 import { ref, onMounted, computed } from 'vue'
 import { v4 as uuidv4 } from 'uuid'
 import { Draggable } from 'vuedraggable'
-import { useLongPress } from '@vueuse/core'
 
 // 任务数据结构
 const tasks = ref([])
@@ -80,12 +79,7 @@ const hideTooltip = () => {
   tooltipVisible.value = false
 }
 
-// 长按删除任务
-const handleLongPress = (task, list) => {
-  if (confirm('确定要删除这个任务吗？')) {
-    deleteTask(task, list)
-  }
-}
+
 
 // 拖拽结束处理
 const handleDragEnd = (evt) => {
@@ -102,6 +96,80 @@ const formatDate = (dateString) => {
     hour: '2-digit',
     minute: '2-digit'
   })
+}
+
+// 格式化文本
+const formatText = (type, event = null) => {
+  if (event) event.preventDefault()
+  
+  const textarea = document.getElementById('task-content')
+  if (!textarea) return
+  
+  const startPos = textarea.selectionStart
+  const endPos = textarea.selectionEnd
+  const selectedText = textarea.value.substring(startPos, endPos)
+  
+  let formattedText = ''
+  
+  switch (type) {
+    case 'bold':
+      formattedText = `**${selectedText}**`
+      break
+    case 'italic':
+      formattedText = `*${selectedText}*`
+      break
+    case 'strike':
+      formattedText = `~~${selectedText}~~`
+      break
+    case 'ul':
+      formattedText = `- ${selectedText}`
+      break
+    case 'ol':
+      formattedText = `1. ${selectedText}`
+      break
+  }
+  
+  currentTask.value.content = 
+    textarea.value.substring(0, startPos) + 
+    formattedText + 
+    textarea.value.substring(endPos)
+  
+  // 恢复光标位置
+  setTimeout(() => {
+    textarea.focus()
+    textarea.setSelectionRange(
+      startPos + formattedText.length,
+      startPos + formattedText.length
+    )
+  }, 0)
+}
+
+// 解析格式化内容
+const formatContent = (content) => {
+  if (!content) return ''
+  
+  // 解析粗体 **text**
+  content = content.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+  
+  // 解析斜体 *text*
+  content = content.replace(/\*(.*?)\*/g, '<em>$1</em>')
+  
+  // 解析划线 ~~text~~
+  content = content.replace(/~~(.*?)~~/g, '<s>$1</s>')
+  
+  // 解析无序列表
+  content = content.replace(/^- (.*)/gm, '<li>• $1</li>')
+  
+  // 解析有序列表
+  content = content.replace(/^1\. (.*)/gm, '<li>1. $1</li>')
+  
+  // 包装列表
+  content = content.replace(/(<li>.*?<\/li>)/gs, '<ul>$1</ul>')
+  
+  // 解析换行
+  content = content.replace(/\n/g, '<br>')
+  
+  return content
 }
 
 // 切换任务完成状态（通过拖拽）
@@ -169,14 +237,14 @@ completedTasks.value = new Proxy(completedTasks.value, {
         >
           <template #item="{ element: task }">
             <div
-              class="task-ball"
-              :style="{ backgroundColor: `hsl(${Math.random() * 360}, 70%, 80%)` }"
-              @click="showTooltip(task, $event)"
-              @dblclick="openEditModal(task)"
-              @mouseleave="hideTooltip"
-              v-longpress="() => handleLongPress(task, tasks)"
-              :title="'双击编辑，长按删除'"
-            >
+        class="task-ball"
+        :style="{ backgroundColor: `hsl(${Math.random() * 360}, 70%, 80%)` }"
+        @click="showTooltip(task, $event)"
+        @dblclick="openEditModal(task)"
+        @mouseleave="hideTooltip"
+        
+        :title="'双击编辑'"
+      >
               {{ task.emoji }}
             </div>
           </template>
@@ -209,14 +277,14 @@ completedTasks.value = new Proxy(completedTasks.value, {
         >
           <template #item="{ element: task }">
             <div
-              class="task-ball completed"
-              :style="{ backgroundColor: `hsl(${Math.random() * 360}, 70%, 80%)` }"
-              @click="showTooltip(task, $event)"
-              @dblclick="openEditModal(task)"
-              @mouseleave="hideTooltip"
-              v-longpress="() => handleLongPress(task, completedTasks)"
-              :title="'双击编辑，长按删除'"
-            >
+        class="task-ball completed"
+        :style="{ backgroundColor: `hsl(${Math.random() * 360}, 70%, 80%)` }"
+        @click="showTooltip(task, $event)"
+        @dblclick="openEditModal(task)"
+        @mouseleave="hideTooltip"
+        
+        :title="'双击编辑'"
+      >
               {{ task.emoji }}
             </div>
           </template>
@@ -231,7 +299,7 @@ completedTasks.value = new Proxy(completedTasks.value, {
       :style="{ left: `${tooltipPosition.x}px`, top: `${tooltipPosition.y}px` }"
     >
       <div class="tooltip-title">{{ tooltipTask.title }}</div>
-      <div class="tooltip-content" v-html="tooltipTask.content.replace(/\n/g, '<br>')"></div>
+      <div class="tooltip-content" v-html="formatContent(tooltipTask.content)"></div>
       <div class="tooltip-date">创建于: {{ formatDate(tooltipTask.createdAt) }}</div>
     </div>
     
@@ -255,13 +323,56 @@ completedTasks.value = new Proxy(completedTasks.value, {
           </div>
           <div class="form-group">
             <label for="task-content">任务内容</label>
+            <div class="editor-toolbar">
+              <button 
+                class="toolbar-btn" 
+                @click="formatText('bold')"
+                title="粗体 (Ctrl+B)"
+              >
+                <strong>B</strong>
+              </button>
+              <button 
+                class="toolbar-btn" 
+                @click="formatText('italic')"
+                title="斜体 (Ctrl+I)"
+              >
+                <em>I</em>
+              </button>
+              <button 
+                class="toolbar-btn" 
+                @click="formatText('strike')"
+                title="划线 (Ctrl+S)"
+              >
+                <s>S</s>
+              </button>
+              <button 
+                class="toolbar-btn" 
+                @click="formatText('ul')"
+                title="无序列表"
+              >
+                • 列表
+              </button>
+              <button 
+                class="toolbar-btn" 
+                @click="formatText('ol')"
+                title="有序列表"
+              >
+                1. 列表
+              </button>
+            </div>
             <textarea
               id="task-content"
               v-model="currentTask.content"
               placeholder="输入任务内容，支持多行文本..."
-              class="form-control"
+              class="form-control editor-textarea"
               rows="6"
+              @keydown.ctrl.b="formatText('bold', $event)"
+              @keydown.ctrl.i="formatText('italic', $event)"
+              @keydown.ctrl.s="formatText('strike', $event)"
             ></textarea>
+            <div class="editor-hint">
+              支持快捷键：Ctrl+B(粗体)、Ctrl+I(斜体)、Ctrl+S(划线)
+            </div>
           </div>
           <div class="form-group">
             <label>创建时间</label>
@@ -544,6 +655,69 @@ completedTasks.value = new Proxy(completedTasks.value, {
   outline: none;
   border-color: #667eea;
   box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.2);
+}
+
+.editor-toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.toolbar-btn {
+  padding: 6px 12px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  background: white;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.3s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.toolbar-btn:hover {
+  background: #f5f5f5;
+  border-color: #667eea;
+}
+
+.toolbar-btn:active {
+  transform: translateY(1px);
+}
+
+.editor-textarea {
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  resize: vertical;
+}
+
+.editor-hint {
+  font-size: 0.8rem;
+  color: #666;
+  margin-top: 5px;
+  font-style: italic;
+}
+
+/* 格式化内容样式 */
+.tooltip-content strong {
+  font-weight: bold;
+}
+
+.tooltip-content em {
+  font-style: italic;
+}
+
+.tooltip-content s {
+  text-decoration: line-through;
+}
+
+.tooltip-content ul {
+  margin: 10px 0;
+  padding-left: 20px;
+}
+
+.tooltip-content li {
+  margin: 5px 0;
 }
 
 .created-at {
