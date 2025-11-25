@@ -1,8 +1,7 @@
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, watch } from 'vue'
 import { v4 as uuidv4 } from 'uuid'
 import { Draggable } from 'vuedraggable'
-import { useLongPress } from '@vueuse/core'
 
 // 任务数据结构
 const tasks = ref([])
@@ -81,9 +80,27 @@ const hideTooltip = () => {
 }
 
 // 长按删除任务
-const handleLongPress = (task, list) => {
-  if (confirm('确定要删除这个任务吗？')) {
-    deleteTask(task, list)
+let longPressTimer = null
+
+const handleMouseDown = (task, list) => {
+  longPressTimer = setTimeout(() => {
+    if (confirm('确定要删除这个任务吗？')) {
+      deleteTask(task, list)
+    }
+  }, 1000) // 1秒后触发长按
+}
+
+const handleMouseUp = () => {
+  if (longPressTimer) {
+    clearTimeout(longPressTimer)
+    longPressTimer = null
+  }
+}
+
+const handleMouseLeave = () => {
+  if (longPressTimer) {
+    clearTimeout(longPressTimer)
+    longPressTimer = null
   }
 }
 
@@ -134,93 +151,92 @@ const saveToLocalStorage = () => {
   localStorage.setItem('completedTasks', JSON.stringify(completedTasks.value))
 }
 
-// 监听任务数组变化
-tasks.value = new Proxy(tasks.value, {
-  set(target, prop, value) {
-    target[prop] = value
-    saveToLocalStorage()
-    return true
-  }
-})
+// 使用watch监听任务数组变化
+watch(tasks, () => {
+  saveToLocalStorage()
+}, { deep: true })
 
-completedTasks.value = new Proxy(completedTasks.value, {
-  set(target, prop, value) {
-    target[prop] = value
-    saveToLocalStorage()
-    return true
-  }
-})
+watch(completedTasks, () => {
+  saveToLocalStorage()
+}, { deep: true })
 </script>
 
 <template>
   <div class="app-container">
     <h1 class="app-title">任务试管 🧪</h1>
     
-    <!-- 待完成任务试管 -->
-    <div class="tube-container">
-      <div class="tube-label">待完成任务</div>
-      <div class="tube pending-tube">
-        <Draggable
-          v-model="tasks"
-          @end="handleDragEnd"
-          item-key="id"
-          class="task-list"
-          ghost-class="ghost"
-        >
-          <template #item="{ element: task }">
-            <div
-              class="task-ball"
-              :style="{ backgroundColor: `hsl(${Math.random() * 360}, 70%, 80%)` }"
-              @click="showTooltip(task, $event)"
-              @dblclick="openEditModal(task)"
-              @mouseleave="hideTooltip"
-              v-longpress="() => handleLongPress(task, tasks)"
-              :title="'双击编辑，长按删除'"
-            >
-              {{ task.emoji }}
-            </div>
-          </template>
-        </Draggable>
+    <!-- 试管容器 -->
+    <div class="tubes-wrapper">
+      <!-- 待完成任务试管 -->
+      <div class="tube-container">
+        <div class="tube-label">待完成任务</div>
+        <div class="tube pending-tube">
+          <Draggable
+            v-model="tasks"
+            group="tasks"
+            @end="handleDragEnd"
+            item-key="id"
+            class="task-list"
+            ghost-class="ghost"
+          >
+            <template #item="{ element: task }">
+              <div
+                class="task-ball"
+                :style="{ backgroundColor: `hsl(${Math.random() * 360}, 70%, 80%)` }"
+                @click="showTooltip(task, $event)"
+                @dblclick="openEditModal(task)"
+                @mouseleave="hideTooltip(); handleMouseLeave()"
+                @mousedown="handleMouseDown(task, tasks)"
+                @mouseup="handleMouseUp()"
+                :title="'双击编辑，长按删除'"
+              >
+                {{ task.emoji }}
+              </div>
+            </template>
+          </Draggable>
+        </div>
       </div>
-    </div>
-    
-    <!-- 新建任务按钮 -->
-    <div class="add-task-btn-container">
-      <button
-        class="add-task-btn"
-        @click="openModal"
-        :style="{ backgroundColor: `hsl(${Math.random() * 360}, 70%, 80%)` }"
-      >
-        {{ randomEmoji }}
-      </button>
-      <div class="add-task-label">点击添加新任务</div>
-    </div>
-    
-    <!-- 已完成任务试管 -->
-    <div class="tube-container">
-      <div class="tube-label">已完成任务</div>
-      <div class="tube completed-tube">
-        <Draggable
-          v-model="completedTasks"
-          @end="handleDragEnd"
-          item-key="id"
-          class="task-list"
-          ghost-class="ghost"
+      
+      <!-- 新建任务按钮 -->
+      <div class="add-task-btn-container">
+        <button
+          class="add-task-btn"
+          @click="openModal"
+          :style="{ backgroundColor: `hsl(${Math.random() * 360}, 70%, 80%)` }"
         >
-          <template #item="{ element: task }">
-            <div
-              class="task-ball completed"
-              :style="{ backgroundColor: `hsl(${Math.random() * 360}, 70%, 80%)` }"
-              @click="showTooltip(task, $event)"
-              @dblclick="openEditModal(task)"
-              @mouseleave="hideTooltip"
-              v-longpress="() => handleLongPress(task, completedTasks)"
-              :title="'双击编辑，长按删除'"
-            >
-              {{ task.emoji }}
-            </div>
-          </template>
-        </Draggable>
+          {{ randomEmoji }}
+        </button>
+        <div class="add-task-label">点击添加新任务</div>
+      </div>
+      
+      <!-- 已完成任务试管 -->
+      <div class="tube-container">
+        <div class="tube-label">已完成任务</div>
+        <div class="tube completed-tube">
+          <Draggable
+            v-model="completedTasks"
+            group="tasks"
+            @end="handleDragEnd"
+            item-key="id"
+            class="task-list"
+            ghost-class="ghost"
+          >
+            <template #item="{ element: task }">
+              <div
+                class="task-ball completed"
+                :style="{ backgroundColor: `hsl(${Math.random() * 360}, 70%, 80%)` }"
+                @click="showTooltip(task, $event)"
+                @dblclick="openEditModal(task)"
+                @mouseleave="hideTooltip(); handleMouseLeave()"
+                @mousedown="handleMouseDown(task, completedTasks)"
+                @mouseup="handleMouseUp()"
+                :title="'双击编辑，长按删除'"
+              >
+                {{ task.emoji }}
+              </div>
+            </template>
+          </Draggable>
+        </div>
       </div>
     </div>
     
@@ -302,6 +318,13 @@ completedTasks.value = new Proxy(completedTasks.value, {
   font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
 }
 
+.tubes-wrapper {
+  display: flex;
+  align-items: flex-end;
+  gap: 40px;
+  margin-bottom: 40px;
+}
+
 .app-title {
   color: white;
   font-size: 2.5rem;
@@ -313,7 +336,6 @@ completedTasks.value = new Proxy(completedTasks.value, {
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-bottom: 40px;
 }
 
 .tube-label {
@@ -325,23 +347,23 @@ completedTasks.value = new Proxy(completedTasks.value, {
 }
 
 .tube {
-  width: 80px;
-  height: 300px;
+  width: 300px;
+  height: 80px;
   border: 4px solid white;
   border-radius: 20px;
   background: rgba(255, 255, 255, 0.1);
   backdrop-filter: blur(10px);
   display: flex;
-  flex-direction: column-reverse;
+  flex-direction: row;
   align-items: center;
   padding: 10px;
   gap: 5px;
-  overflow-y: auto;
+  overflow-x: auto;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
 }
 
 .tube::-webkit-scrollbar {
-  width: 6px;
+  height: 6px;
 }
 
 .tube::-webkit-scrollbar-track {
@@ -356,10 +378,10 @@ completedTasks.value = new Proxy(completedTasks.value, {
 
 .task-list {
   display: flex;
-  flex-direction: column-reverse;
+  flex-direction: row;
   align-items: center;
   gap: 5px;
-  width: 100%;
+  height: 100%;
 }
 
 .task-ball {
@@ -400,7 +422,7 @@ completedTasks.value = new Proxy(completedTasks.value, {
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin: 20px 0;
+  margin: 0;
 }
 
 .add-task-btn {
