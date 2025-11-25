@@ -1,8 +1,8 @@
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, watch } from 'vue'
 import { v4 as uuidv4 } from 'uuid'
 import { Draggable } from 'vuedraggable'
-import { useLongPress } from '@vueuse/core'
+
 
 // 任务数据结构
 const tasks = ref([])
@@ -104,6 +104,35 @@ const formatDate = (dateString) => {
   })
 }
 
+// 格式化文本
+const formatText = (formatType) => {
+  const textarea = document.getElementById('task-content')
+  if (!textarea) return
+  
+  const start = textarea.selectionStart
+  const end = textarea.selectionEnd
+  const selectedText = textarea.value.substring(start, end)
+  
+  if (!selectedText) return
+  
+  let formattedText = ''
+  switch (formatType) {
+    case 'strike':
+      formattedText = `<s>${selectedText}</s>`
+      break
+    // 可以在这里添加更多格式化选项
+  }
+  
+  const newText = textarea.value.substring(0, start) + formattedText + textarea.value.substring(end)
+  currentTask.value.content = newText
+  
+  // 恢复光标位置
+  setTimeout(() => {
+    textarea.focus()
+    textarea.setSelectionRange(start + 3, end + 3) // 3是标签长度：<s></s>
+  }, 0)
+}
+
 // 切换任务完成状态（通过拖拽）
 const toggleTaskCompletion = (task) => {
   const index = tasks.value.findIndex(t => t.id === task.id)
@@ -135,21 +164,8 @@ const saveToLocalStorage = () => {
 }
 
 // 监听任务数组变化
-tasks.value = new Proxy(tasks.value, {
-  set(target, prop, value) {
-    target[prop] = value
-    saveToLocalStorage()
-    return true
-  }
-})
-
-completedTasks.value = new Proxy(completedTasks.value, {
-  set(target, prop, value) {
-    target[prop] = value
-    saveToLocalStorage()
-    return true
-  }
-})
+watch(() => [...tasks.value], saveToLocalStorage, { deep: true })
+watch(() => [...completedTasks.value], saveToLocalStorage, { deep: true })
 </script>
 
 <template>
@@ -255,6 +271,15 @@ completedTasks.value = new Proxy(completedTasks.value, {
           </div>
           <div class="form-group">
             <label for="task-content">任务内容</label>
+            <div class="editor-toolbar">
+              <button 
+                class="toolbar-btn"
+                @click="formatText('strike')"
+                title="删除线"
+              >
+                <s>S</s>
+              </button>
+            </div>
             <textarea
               id="task-content"
               v-model="currentTask.content"
@@ -544,6 +569,27 @@ completedTasks.value = new Proxy(completedTasks.value, {
   outline: none;
   border-color: #667eea;
   box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.2);
+}
+
+.editor-toolbar {
+  display: flex;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.toolbar-btn {
+  padding: 5px 10px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  background: #f5f5f5;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.3s ease;
+}
+
+.toolbar-btn:hover {
+  background: #e0e0e0;
+  border-color: #667eea;
 }
 
 .created-at {
